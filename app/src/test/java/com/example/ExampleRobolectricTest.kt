@@ -205,4 +205,69 @@ class ExampleRobolectricTest {
         assertTrue("Nenhum romaneio deve ser do motorista antigo", romaneios278.all { it.motoristaNome == "LUCIEL VIEIRA MARQUES" })
         assertTrue("Nenhum romaneio do Wilian pode restar", romaneios278.none { it.motoristaNome == "WILIAN SOUSA DA SILVA" })
     }
+
+    @Test
+    fun `testar troca de romaneio e confirmacao de NF mantem lista completa do romaneio atual`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val db = AppDatabase.getDatabase(app)
+        val repository = DeliveryRepository(app, db)
+        repository.clearLocalData()
+        repository.ensureInitialData()
+
+        val romaneios = repository.allRomaneios.first()
+        val romA = romaneios[0]
+        val romB = romaneios[1]
+        val nfsBExpected = repository.getNfsByRomaneio(romB.id).first()
+        assertTrue("Romaneio B deve ter pelo menos 1 NF", nfsBExpected.isNotEmpty())
+
+        val viewModel = DeliveryViewModel(app)
+
+        // Abre primeiro o Romaneio A e depois troca para o Romaneio B
+        viewModel.selectRomaneio(romA)
+        kotlinx.coroutines.delay(150)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+        viewModel.selectRomaneio(romB)
+        var loadedB: List<com.example.data.local.NotaFiscalEntity> = emptyList()
+        for (i in 0..30) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            loadedB = viewModel.selectedNfs.value
+            if (loadedB.size == nfsBExpected.size && loadedB.all { it.romaneioId == romB.id }) break
+            kotlinx.coroutines.delay(50)
+        }
+        assertEquals(nfsBExpected.size, loadedB.size)
+        assertTrue(loadedB.all { it.romaneioId == romB.id })
+
+        // Confirma apenas uma NF do Romaneio B
+        val nfAlvo = loadedB.first()
+        viewModel.confirmDelivery(
+            tipo = "entrega_nf",
+            romaneioId = romB.id,
+            numeroRomaneio = romB.numeroRomaneio,
+            nfId = nfAlvo.id,
+            numeroNf = nfAlvo.numeroNf,
+            nomeRecebedor = "Teste Recebedor",
+            documentoRecebedor = "12345678900",
+            observacao = ""
+        )
+
+        // Deve permanecer na tela do Romaneio B com TODAS as NFs dele (nunca trocado pelo Romaneio A)
+        var updatedStatus = ""
+        for (i in 0..30) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            val currentList = viewModel.selectedNfs.value
+            updatedStatus = currentList.firstOrNull { it.id == nfAlvo.id }?.status.orEmpty()
+            if (updatedStatus in listOf("Aguardando Sincronização", "Entregue")) break
+            kotlinx.coroutines.delay(50)
+        }
+        assertEquals(ScreenDestination.CONFIRMAR_ENTREGA, viewModel.currentScreen.value)
+        assertEquals(romB.id, viewModel.selectedRomaneio.value?.id)
+        val nfsDepois = viewModel.selectedNfs.value
+        assertEquals("Todas as NFs do romaneio B devem continuar visíveis", nfsBExpected.size, nfsDepois.size)
+        assertTrue("Nenhuma NF de outro romaneio pode aparecer", nfsDepois.all { it.romaneioId == romB.id })
+        assertTrue(
+            "A NF confirmada deve estar marcada como pendente ou entregue",
+            updatedStatus in listOf("Aguardando Sincronização", "Entregue")
+        )
+    }
 }

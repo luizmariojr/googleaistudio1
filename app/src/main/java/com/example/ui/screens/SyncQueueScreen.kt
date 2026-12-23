@@ -79,11 +79,13 @@ fun SyncQueueScreen(
     confirmations: List<DeliveryConfirmationEntity>,
     pendingCount: Int,
     isOnline: Boolean,
+    isCheckingConnection: Boolean = false,
     syncState: SyncState,
     lastSyncTimestamp: Long?,
     lastOnlineTimestamp: Long?,
     onBack: () -> Unit,
     onTriggerSync: () -> Unit,
+    onReconnect: () -> Unit = {},
     onRefreshRealData: () -> Unit,
     onSelectForAudit: (DeliveryConfirmationEntity) -> Unit,
     modifier: Modifier = Modifier
@@ -134,15 +136,25 @@ fun SyncQueueScreen(
                 }
 
                 IconButton(
-                    onClick = onRefreshRealData,
-                    enabled = isOnline && !isSyncing,
+                    onClick = {
+                        if (isOnline) onRefreshRealData() else onReconnect()
+                    },
+                    enabled = !isSyncing && !isCheckingConnection,
                     modifier = Modifier.testTag("sync_queue_refresh_server")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = "Atualizar do Servidor",
-                        tint = if (isOnline) BrandBlue else TextMuted
-                    )
+                    if (isCheckingConnection) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = BrandBlue,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = if (isOnline) "Atualizar do Servidor" else "Buscar conexão",
+                            tint = BrandBlue
+                        )
+                    }
                 }
             }
         }
@@ -297,20 +309,30 @@ fun SyncQueueScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Botão de Disparo Manual
+                // Botão de Disparo Manual / Buscar Conexão
                 Button(
-                    onClick = onTriggerSync,
-                    enabled = isOnline && !isSyncing && pendingCount > 0,
+                    onClick = {
+                        if (isOnline) onTriggerSync() else onReconnect()
+                    },
+                    enabled = !isSyncing && !isCheckingConnection && (!isOnline || pendingCount > 0),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("sync_queue_trigger_button"),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = BrandBlue,
+                        containerColor = if (isOnline) BrandBlue else StatusEmeraldBorder,
                         disabledContainerColor = DarkSurfaceCardBorder
                     ),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    if (isSyncing) {
+                    if (isCheckingConnection) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            color = TextPrimary,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Buscando conexão...", color = TextPrimary)
+                    } else if (isSyncing) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
                             color = TextPrimary,
@@ -318,6 +340,14 @@ fun SyncQueueScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Transmitindo para Central...", color = TextPrimary)
+                    } else if (!isOnline) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Buscar Conexão e Ficar Online")
                     } else {
                         Icon(
                             imageVector = Icons.Default.Sync,

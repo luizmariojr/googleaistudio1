@@ -146,8 +146,8 @@ fun DeliveryConfirmScreen(
         return
     }
 
-    var nfSearchQuery by remember { mutableStateOf("") }
-    val attachedPhotos = remember { mutableStateMapOf<String, String>() }
+    var nfSearchQuery by remember(romaneio.id) { mutableStateOf("") }
+    val attachedPhotos = remember(romaneio.id) { mutableStateMapOf<String, String>() }
     var showAvariaDialogForNf by remember { mutableStateOf<NotaFiscalEntity?>(null) }
     var showRedespachoDialogForNf by remember { mutableStateOf<NotaFiscalEntity?>(null) }
     var avariaMotivo by remember { mutableStateOf("") }
@@ -336,10 +336,14 @@ fun DeliveryConfirmScreen(
     var recebedorDocInput by remember { mutableStateOf("") }
     var observacaoInput by remember { mutableStateOf("") }
 
-    val filteredNfs = remember(nfs, nfSearchQuery) {
-        if (nfSearchQuery.isBlank()) nfs
+    val romaneioNfs = remember(nfs, romaneio.id) {
+        nfs.filter { it.romaneioId == romaneio.id }
+    }
+
+    val filteredNfs = remember(romaneioNfs, nfSearchQuery) {
+        if (nfSearchQuery.isBlank()) romaneioNfs
         else {
-            nfs.filter {
+            romaneioNfs.filter {
                 it.numeroNf.contains(nfSearchQuery, ignoreCase = true) ||
                         it.destinatario.contains(nfSearchQuery, ignoreCase = true) ||
                         it.cidade.contains(nfSearchQuery, ignoreCase = true)
@@ -347,7 +351,7 @@ fun DeliveryConfirmScreen(
         }
     }
 
-    val deliveredCount = nfs.count { it.status == "Entregue" || it.status == "Aguardando Sincronização" }
+    val deliveredCount = romaneioNfs.count { it.status == "Entregue" || it.status == "Aguardando Sincronização" }
 
     LazyColumn(
         modifier = modifier
@@ -409,19 +413,30 @@ fun DeliveryConfirmScreen(
                             letterSpacing = 1.sp
                         )
 
+                        val allNfsSynced = romaneioNfs.isNotEmpty() && romaneioNfs.all { it.status == "Entregue" }
+                        val allNfsDoneLocal = romaneioNfs.isNotEmpty() && romaneioNfs.all {
+                            it.status == "Entregue" || it.status == "Aguardando Sincronização"
+                        }
+                        val effectiveRomaneioStatus = when {
+                            allNfsSynced -> "Entregue"
+                            allNfsDoneLocal && romaneio.status != "Entregue" -> "Aguardando Sincronização"
+                            else -> romaneio.status
+                        }
+                        val isRomaneioDelivered = effectiveRomaneioStatus == "Entregue"
+
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = if (romaneio.status == "Entregue") StatusEmeraldBg else StatusAmberBg,
+                            color = if (isRomaneioDelivered) StatusEmeraldBg else StatusAmberBg,
                             border = androidx.compose.foundation.BorderStroke(
                                 1.dp,
-                                if (romaneio.status == "Entregue") StatusEmeraldText.copy(alpha = 0.4f) else StatusAmberBorder
+                                if (isRomaneioDelivered) StatusEmeraldText.copy(alpha = 0.4f) else StatusAmberBorder
                             )
                         ) {
                             Text(
-                                text = romaneio.status,
+                                text = effectiveRomaneioStatus,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (romaneio.status == "Entregue") StatusEmeraldText else StatusAmberText,
+                                color = if (isRomaneioDelivered) StatusEmeraldText else StatusAmberText,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
@@ -604,13 +619,13 @@ fun DeliveryConfirmScreen(
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        text = "$deliveredCount/${nfs.size} NFs entregues",
+                        text = "$deliveredCount/${romaneioNfs.size} NFs entregues",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextSecondary
                     )
                     LinearProgressIndicator(
-                        progress = { if (nfs.isNotEmpty()) deliveredCount.toFloat() / nfs.size.toFloat() else 0f },
+                        progress = { if (romaneioNfs.isNotEmpty()) deliveredCount.toFloat() / romaneioNfs.size.toFloat() else 0f },
                         modifier = Modifier
                             .weight(1f)
                             .height(6.dp)
@@ -631,7 +646,7 @@ fun DeliveryConfirmScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Notas fiscais (${nfs.size})",
+                    text = "Notas fiscais (${romaneioNfs.size})",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary
@@ -1384,6 +1399,7 @@ fun DeliveryConfirmScreen(
                             false
                         )
                         confirmingNf = null
+                        nfSearchQuery = ""
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ConfirmGreenBtn

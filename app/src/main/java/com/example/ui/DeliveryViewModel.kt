@@ -13,6 +13,7 @@ import com.example.data.repository.DeliveryRepository
 import com.example.sync.SyncManager
 import com.example.sync.SyncState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +49,7 @@ class DeliveryViewModel(application: Application) : AndroidViewModel(application
 
     val isOnline: StateFlow<Boolean> = syncManager.isOnline
     val isSimulatedOffline: StateFlow<Boolean> = syncManager.isSimulatedOffline
+    val isCheckingConnection: StateFlow<Boolean> = syncManager.isCheckingConnection
     val syncState: StateFlow<SyncState> = syncManager.syncState
     val lastSyncTimestamp: StateFlow<Long?> = syncManager.lastSyncTimestamp
     val lastOnlineTimestamp: StateFlow<Long?> = syncManager.lastOnlineTimestamp
@@ -152,6 +154,8 @@ class DeliveryViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun logout() {
+        selectedRomaneioJob?.cancel()
+        selectedNfsJob?.cancel()
         viewModelScope.launch {
             repository.clearSession()
             repository.clearLocalData()
@@ -159,6 +163,7 @@ class DeliveryViewModel(application: Application) : AndroidViewModel(application
         _loginPassword.value = ""
         _selectedRomaneio.value = null
         _selectedNfs.value = emptyList()
+        _offlineBannerMessage.value = null
         _currentScreen.value = ScreenDestination.LOGIN
     }
 
@@ -219,9 +224,49 @@ class DeliveryViewModel(application: Application) : AndroidViewModel(application
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
+    companion object {
+        private const val PENDING_SYNC_BANNER =
+            "Entrega confirmada neste dispositivo. Aguardando sincronização."
+        private const val OFFLINE_MODE_BANNER =
+            "Acesso em modo offline. Confirmações serão salvas localmente."
+    }
+
     init {
         viewModelScope.launch {
             repository.ensureInitialData()
+        }
+
+        // Remove automaticamente o aviso de aguardando sincronização quando não houver mais pendências
+        viewModelScope.launch {
+            var hadPending = false
+            repository.pendingCount.collect { count ->
+                if (count > 0) {
+                    hadPending = true
+                } else if (hadPending) {
+                    hadPending = false
+                    if (_offlineBannerMessage.value == PENDING_SYNC_BANNER) {
+                        _offlineBannerMessage.value = null
+                    }
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            syncManager.syncState.collect { state ->
+                if (state is SyncState.Success && pendingCount.value == 0) {
+                    if (_offlineBannerMessage.value == PENDING_SYNC_BANNER) {
+                        _offlineBannerMessage.value = null
+                    }
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            syncManager.isOnline.collect { online ->
+                if (online && _offlineBannerMessage.value == OFFLINE_MODE_BANNER) {
+                    _offlineBannerMessage.value = null
+                }
+            }
         }
     }
 
@@ -233,11 +278,35 @@ class DeliveryViewModel(application: Application) : AndroidViewModel(application
         _currentScreen.value = screen
     }
 
+    private var selectedRomaneioJob: Job? = null
+    private var selectedNfsJob: Job? = null
+
     fun selectRomaneio(romaneio: RomaneioEntity) {
+        val isSwitchingRomaneio = _selectedRomaneio.value?.id != romaneio.id
+        selectedRomaneioJob?.cancel()
+        selectedNfsJob?.cancel()
+
         _selectedRomaneio.value = romaneio
+        if (isSwitchingRomaneio) {
+            _selectedNfs.value = emptyList()
+        }
+
+        val targetId = romaneio.id
         viewModelScope.launch {
-            repository.getNfsByRomaneio(romaneio.id).collect { nfs ->
-                _selectedNfs.value = nfs
+            repository.reconcileRomaneioStatus(targetId)
+        }
+        selectedRomaneioJob = viewModelScope.launch {
+            repository.getRomaneioById(targetId).collect { updated ->
+                if (updated != null && _selectedRomaneio.value?.id == targetId) {
+                    _selectedRomaneio.value = updated
+                }
+            }
+        }
+        selectedNfsJob = viewModelScope.launch {
+            repository.getNfsByRomaneio(targetId).collect { nfs ->
+                if (_selectedRomaneio.value?.id == targetId) {
+                    _selectedNfs.value = nfs
+                }
             }
         }
         _currentScreen.value = ScreenDestination.CONFIRMAR_ENTREGA
@@ -254,6 +323,10 @@ class DeliveryViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleOfflineSimulation() {
         syncManager.toggleOfflineSimulation()
+    }
+
+    fun reconnectAndSync() {
+        syncManager.recheckAndSync()
     }
 
     fun triggerSync() {
@@ -274,8 +347,8 @@ class DeliveryViewModel(application: Application) : AndroidViewModel(application
         canhotoFotoUri: String? = "foto_canhoto_salva.jpg",
         assinaturaPresente: Boolean = false
     ) {
-        // Mensagem de confirmação exibida imediatamente:
-        _offlineBannerMessage.value = "Entrega confirmada neste dispositivo. Aguardando sincronização."
+        // Mensagem de confirmação exibida imediatamente enquanto aguarda envio ao servidor:
+        _offlineBannerMessage.value = PENDING_SYNC_BANNER
 
         viewModelScope.launch {
             val confirmation = repository.registerOfflineConfirmation(

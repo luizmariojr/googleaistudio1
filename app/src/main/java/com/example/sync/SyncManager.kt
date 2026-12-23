@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.util.Log
 import com.example.data.local.DeliveryConfirmationEntity
+import com.example.data.remote.SupabaseClient
 import com.example.data.repository.DeliveryRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +18,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.net.HttpURLConnection
+import java.net.URL
 
 sealed class SyncState {
     object Idle : SyncState()
@@ -46,6 +49,9 @@ class SyncManager(
 
     private val _syncState = MutableStateFlow<SyncState>(SyncState.Idle)
     val syncState: StateFlow<SyncState> = _syncState.asStateFlow()
+
+    private val _isCheckingConnection = MutableStateFlow(false)
+    val isCheckingConnection: StateFlow<Boolean> = _isCheckingConnection.asStateFlow()
 
     // Horário da última sincronização bem sucedida
     private val _lastSyncTimestamp = MutableStateFlow<Long?>(
@@ -201,6 +207,76 @@ class SyncManager(
     fun setSimulatedOffline(offline: Boolean) {
         _isSimulatedOffline.value = offline
         updateEffectiveOnline()
+    }
+
+    /**
+     * Reavalia ativamente a conexão (limpa eventual modo offline simulado,
+     * verifica o ConnectivityManager e faz teste rápido até o servidor) e sincroniza pendências.
+     */
+    fun recheckAndSync() {
+        if (_isCheckingConnection.value) return
+        _isCheckingConnection.value = true
+        _isSimulatedOffline.value = false
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                val hasNetwork = checkCurrentNetwork()
+                val reachable = probeServerReachability()
+                val onlineNow = hasNetwork || reachable
+
+                _isDeviceConnected.value = onlineNow
+                if (onlineNow) {
+                    recordOnlineTime()
+                }
+                _isOnline.value = onlineNow
+
+                if (onlineNow) {
+                    val pending = repository.pendingCount.first()
+                    if (pending > 0) {
+                        if (syncJob?.isActive != true) {
+                            triggerSync("Conexão restabelecida. Sincronizando...")
+                        }
+                    } else {
+                        _syncState.value = SyncState.Success(
+                            "Conexão restabelecida! Dispositivo online.",
+                            System.currentTimeMillis()
+                        )
+                    }
+                } else {
+                    _syncState.value = SyncState.Failed(
+                        "Sem conexão com a internet no momento. Verifique o Wi-Fi ou dados móveis."
+                    )
+                }
+            } catch (e: Exception) {
+                Log.w("SyncManager", "Falha ao verificar conexão", e)
+                val fallbackOnline = checkCurrentNetwork()
+                _isDeviceConnected.value = fallbackOnline
+                _isOnline.value = fallbackOnline
+                if (!fallbackOnline) {
+                    _syncState.value = SyncState.Failed("Não foi possível conectar ao servidor.")
+                }
+            } finally {
+                _isCheckingConnection.value = false
+            }
+        }
+    }
+
+    private fun probeServerReachability(): Boolean {
+        return try {
+            val url = URL("${SupabaseClient.SUPABASE_URL}/rest/v1/")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "HEAD"
+                connectTimeout = 4000
+                readTimeout = 4000
+                setRequestProperty("apikey", SupabaseClient.SUPABASE_ANON_KEY)
+            }
+            val code = conn.responseCode
+            conn.disconnect()
+            // Qualquer resposta HTTP do servidor (200, 401, 404 etc.) comprova conectividade real
+            code in 100..599
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun updateEffectiveOnline() {

@@ -58,6 +58,8 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
+import androidx.compose.material3.minimumInteractiveComponentSize
+
 @Composable
 fun TopNavBar(
     isOnline: Boolean,
@@ -66,8 +68,10 @@ fun TopNavBar(
     driverName: String = "Motorista",
     driverCode: String = "",
     isRefreshing: Boolean = false,
+    isCheckingConnection: Boolean = false,
     onRefreshRealData: () -> Unit = {},
     onToggleOffline: () -> Unit,
+    onReconnect: () -> Unit = {},
     onOpenSyncQueue: () -> Unit,
     onLogout: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -139,19 +143,44 @@ fun TopNavBar(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Box(
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isOnline) StatusEmeraldText else Color(0xFFEF4444))
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (isOnline) "Online" else "Offline",
-                                fontSize = 10.sp,
-                                color = if (isOnline) StatusEmeraldText else Color(0xFFEF4444),
-                                fontWeight = FontWeight.Bold
-                            )
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(enabled = !isCheckingConnection) { onReconnect() }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    .testTag("top_bar_connection_status")
+                            ) {
+                                if (isCheckingConnection) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(10.dp),
+                                        color = BrandBlue,
+                                        strokeWidth = 1.5.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Buscando...",
+                                        fontSize = 10.sp,
+                                        color = BrandBlue,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isOnline) StatusEmeraldText else Color(0xFFEF4444))
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = if (isOnline) "Online" else "Offline",
+                                        fontSize = 10.sp,
+                                        color = if (isOnline) StatusEmeraldText else Color(0xFFEF4444),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
                     }
                 }

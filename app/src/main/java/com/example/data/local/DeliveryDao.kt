@@ -68,10 +68,10 @@ interface RomaneioDao {
 interface NotaFiscalDao {
     @Query("DELETE FROM notas_fiscais_cache")
     suspend fun clearAll()
-    @Query("SELECT * FROM notas_fiscais_cache WHERE romaneioId = :romaneioId")
+    @Query("SELECT * FROM notas_fiscais_cache WHERE romaneioId = :romaneioId ORDER BY numeroNf ASC")
     fun getNfsByRomaneio(romaneioId: String): Flow<List<NotaFiscalEntity>>
 
-    @Query("SELECT * FROM notas_fiscais_cache WHERE romaneioId = :romaneioId")
+    @Query("SELECT * FROM notas_fiscais_cache WHERE romaneioId = :romaneioId ORDER BY numeroNf ASC")
     suspend fun getNfsListByRomaneio(romaneioId: String): List<NotaFiscalEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

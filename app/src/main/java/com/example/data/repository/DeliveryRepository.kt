@@ -497,6 +497,24 @@ class DeliveryRepository(
             nfDao.updateAllNfsForRomaneio(romaneioId, "Entregue", originalDeliveryTimestamp, deliveryFormatada)
         } else if (tipo == "entrega_nf" && nfId != null) {
             nfDao.updateNfStatus(nfId, "Entregue", originalDeliveryTimestamp, deliveryFormatada, null)
+            val allNfs = nfDao.getNfsListByRomaneio(romaneioId)
+            if (allNfs.isNotEmpty() && allNfs.all { it.status == "Entregue" }) {
+                romaneioDao.updateStatus(romaneioId, "Entregue", originalDeliveryTimestamp, deliveryFormatada)
+            }
+        }
+    }
+
+    /**
+     * Garante que um romaneio salvo localmente com todas as NFs já sincronizadas
+     * seja atualizado de "Aguardando Sincronização" para "Entregue".
+     */
+    suspend fun reconcileRomaneioStatus(romaneioId: String) {
+        val allNfs = nfDao.getNfsListByRomaneio(romaneioId)
+        if (allNfs.isNotEmpty() && allNfs.all { it.status == "Entregue" }) {
+            val latestTs = allNfs.mapNotNull { it.entregueEm }.maxOrNull() ?: System.currentTimeMillis()
+            val latestFormatted = allNfs.firstOrNull { it.entregueEm == latestTs }?.entregueEmFormatado
+                ?: fullDateFormat.format(Date(latestTs))
+            romaneioDao.updateStatus(romaneioId, "Entregue", latestTs, latestFormatted)
         }
     }
 

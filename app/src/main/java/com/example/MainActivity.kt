@@ -70,6 +70,7 @@ fun DeliveryApp(viewModel: DeliveryViewModel) {
     val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
     val isSimulatedOffline by viewModel.isSimulatedOffline.collectAsStateWithLifecycle()
+    val isCheckingConnection by viewModel.isCheckingConnection.collectAsStateWithLifecycle()
     val pendingCount by viewModel.pendingCount.collectAsStateWithLifecycle()
     val offlineBannerMessage by viewModel.offlineBannerMessage.collectAsStateWithLifecycle()
     val romaneios by viewModel.romaneios.collectAsStateWithLifecycle()
@@ -146,8 +147,10 @@ fun DeliveryApp(viewModel: DeliveryViewModel) {
                 driverName = currentUserSession?.fullName ?: loginUsername.ifBlank { "Motorista" },
                 driverCode = currentUserSession?.email?.substringBefore("@")?.takeIf { it.isNotBlank() } ?: loginUsername.ifBlank { "" },
                 isRefreshing = isRefreshing,
+                isCheckingConnection = isCheckingConnection,
                 onRefreshRealData = { viewModel.refreshRealData() },
                 onToggleOffline = { viewModel.toggleOfflineSimulation() },
+                onReconnect = { viewModel.reconnectAndSync() },
                 onOpenSyncQueue = { viewModel.navigateTo(ScreenDestination.FILA_SINCRONIZACAO) },
                 onLogout = { viewModel.logout() }
             )
@@ -209,11 +212,13 @@ fun DeliveryApp(viewModel: DeliveryViewModel) {
                         confirmations = allConfirmations,
                         pendingCount = pendingCount,
                         isOnline = isOnline,
+                        isCheckingConnection = isCheckingConnection,
                         syncState = syncState,
                         lastSyncTimestamp = lastSyncTimestamp,
                         lastOnlineTimestamp = lastOnlineTimestamp,
                         onBack = { viewModel.navigateTo(ScreenDestination.LISTA_ROMANEIOS) },
                         onTriggerSync = { viewModel.triggerSync() },
+                        onReconnect = { viewModel.reconnectAndSync() },
                         onRefreshRealData = { viewModel.refreshRealData() },
                         onSelectForAudit = { viewModel.selectConfirmationForAudit(it) }
                     )
